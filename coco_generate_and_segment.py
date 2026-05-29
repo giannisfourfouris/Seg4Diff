@@ -138,6 +138,10 @@ def parse_args():
                         help="Random percentage of val images to keep (e.g., 4 means 4%%)")
     parser.add_argument("--sample_seed", type=int, default=42,
                         help="Random seed for reproducible sampling (default: 42)")
+    parser.add_argument("--save_sample", type=str, default=None,
+                        help="Save sampled image IDs to a txt file (one ID per line)")
+    parser.add_argument("--load_sample", type=str, default=None,
+                        help="Load image IDs from a txt file (skips sampling, ignores pct/seed)")
 
     # Model
     parser.add_argument(
@@ -181,6 +185,10 @@ def parse_args():
     uses_slicing = args.start != 0 or args.limit is not None
     if uses_sampling and uses_slicing:
         parser.error("--train_pct/--val_pct and --start/--limit are mutually exclusive")
+    if args.load_sample and uses_sampling:
+        parser.error("--load_sample and --train_pct/--val_pct are mutually exclusive")
+    if args.save_sample and not uses_sampling:
+        parser.error("--save_sample requires --train_pct and/or --val_pct")
 
     return args
 
@@ -435,9 +443,18 @@ def main():
         log.info("  %-22s = %s", k, v)
 
     # ------------------------------------------------------------------
-    # Subset metadata: sampling OR start/limit (mutually exclusive)
+    # Subset metadata: load_sample OR sampling OR start/limit
     # ------------------------------------------------------------------
-    if args.train_pct is not None or args.val_pct is not None:
+    if args.load_sample:
+        with open(args.load_sample) as f:
+            keep_ids = set(line.strip() for line in f if line.strip())
+        id_to_entry = {Path(e["image"]).stem: e for e in metadata}
+        metadata = [id_to_entry[img_id] for img_id in keep_ids if img_id in id_to_entry]
+        missing = keep_ids - set(id_to_entry.keys())
+        log.info("Loaded %d image IDs from %s (%d not found in metadata)",
+                 len(metadata), args.load_sample, len(missing))
+
+    elif args.train_pct is not None or args.val_pct is not None:
         ci = args.caption_index
         def _has_classes(e):
             cc = e.get("caption_classes")
@@ -468,6 +485,13 @@ def main():
         metadata = train_entries + val_entries
         log.info("Sampled %d train + %d val = %d total (seed=%d)",
                  len(train_entries), len(val_entries), len(metadata), args.sample_seed)
+
+        if args.save_sample:
+            sample_ids = [Path(e["image"]).stem for e in metadata]
+            with open(args.save_sample, "w") as f:
+                f.write("\n".join(sample_ids) + "\n")
+            log.info("Saved %d sampled image IDs to %s", len(sample_ids), args.save_sample)
+
     else:
         metadata = metadata[args.start:]
         if args.limit:
