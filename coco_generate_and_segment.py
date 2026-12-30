@@ -261,6 +261,7 @@ COCO_CLASSES = (
 )
 
 COCO_NAME_TO_ID = {name: idx for idx, name in enumerate(COCO_CLASSES)}
+COCO_NAME_TO_ID["aeroplane"] = COCO_NAME_TO_ID["airplane"]
 
 
 def map_to_coco_ids(argmax_local, class_names):
@@ -271,8 +272,10 @@ def map_to_coco_ids(argmax_local, class_names):
         name_lower = name.lower().strip()
         coco_id = COCO_NAME_TO_ID.get(name_lower)
         if coco_id is None:
-            log.warning("'%s' not in COCO classes -> 255 (ignore)", name)
-            coco_id = 255
+            raise ValueError(
+                f"'{name}' is not a COCO-Object class. "
+                "Refusing to write it as 255; RnS would then find zero images for that class."
+            )
         coco_mask[argmax_local == local_idx] = coco_id
     return coco_mask
 
